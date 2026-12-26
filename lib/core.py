@@ -2200,6 +2200,20 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                                 show_alert(session_id, {"type": "warning", "msg": error})
                         except Exception as ocr_err:
                             print(f'OCR error on {img_zip_path}: {ocr_err}')
+            # A drop cap can have any class name. Join the initial to the rest of
+            # the word before _tuple_row() adds a break between the two nodes.
+            for span in body.select('p > span'):
+                initial = span.string
+                following = span.next_sibling
+                if type(initial) is not NavigableString or len(initial) != 1 or not initial.isalpha():
+                    continue
+                if type(following) is not NavigableString or not following[:1].isalpha():
+                    continue
+                prev = span.previous_sibling
+                if prev is not None and (type(prev) is not NavigableString or prev.strip()):
+                    continue
+                following.replace_with(NavigableString(f'{initial}{following}'))
+                span.decompose()
             # a superscript suffix joins its number or abbreviation (2<sup>e</sup>, XIX<sup>e</sup>, 1.<sup>o</sup>, M<sup>me</sup>):
             # _tuple_row() reads every string apart, and "2 e" was never read as an ordinal
             for sup in body.find_all('sup'):
