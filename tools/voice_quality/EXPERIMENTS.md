@@ -49,3 +49,9 @@ All detector output remains automated review evidence. Listening labels apply to
 - [Silero VAD](https://github.com/snakers4/silero-vad)
 
 The archive redistributes no model weights. The Qwen Jev model's upstream weights use CC BY-NC-SA 4.0. Runtime/model compatibility and licensing remain tied to the selected local files.
+
+## Additional preserved code
+
+The archive also retains the two earlier local application fixes as zero-context source patches: `preserve-epub-drop-caps.patch` and `english-title-and-street-pauses.patch`. Their original local commit IDs and patch hashes are in the manifest. These historical patches preserve the earlier work without applying those unrelated application changes on this review branch. Reviewing or applying them requires their original base revisions; `git apply --unidiff-zero` supports this patch format.
+
+`evaluate_voice_neighbors.py` preserves the local three-sentence calibration procedure and threshold grid search. Its session selectors use placeholders. It compares listening-rejected originals, current repairs, and accepted controls with current immediate neighbors. The selected settings and aggregate results are documented in the detector README. The private evaluation files and audio remain outside Git.

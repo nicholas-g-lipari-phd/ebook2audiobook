@@ -41,6 +41,23 @@
       "file": "test_qwen_local.py",
       "source_sha256": "b3f9fb24f2a95228659340256f4e48dbfa3b50767bdcce3944e4f2cefbf1dcb3",
       "archived_sha256": "5c2d81a1a2d4928488c139a056af13263062f01351efca190e237a95eeaf26d0"
+    },
+    {
+      "file": "evaluate_voice_neighbors.py",
+      "source_sha256": "33ba7b1de42425c6f5d1740bb0e875ee8339918b0b19b27337a4c6f511f7ee0c",
+      "archived_sha256": "6dddc3e3ba8d7b889f28a5fdc51019030b2a1bff4da798f3da76812c76879be3"
+    }
+  ],
+  "earlier_app_fixes": [
+    {
+      "file": "preserve-epub-drop-caps.patch",
+      "source_commit": "d3ef24ae3cade5022961b72dcd209eb731ebc74f",
+      "sha256": "6cd7ab21357ffc087bcbcd2b854609d12077b847f8b6c9c5acb1ae0861d962f3"
+    },
+    {
+      "file": "english-title-and-street-pauses.patch",
+      "source_commit": "1738f66ffaa6b8c9e765d6888ed7c46936c2bf7c",
+      "sha256": "168c5eaa0a563d6b7d94af57d40e4c0fce001d18a2c644bb964226d7e1418f24"
     }
   ]
 }
