@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 import hashlib, json, math, os, re, socket, sqlite3, subprocess, tempfile, time, urllib.error, urllib.request, uuid
 import numpy as np
-from voice_quality.speakers import SAMPLE_RATE, SpeechActivity, read_snapshot
+from .speakers import SAMPLE_RATE, SpeechActivity, read_snapshot
 
 QUESTION = 'Are audio_0 and audio_1 spoken by the same person?'
 OPTIONS = dict(decision_type='noul', question_id='q1',
@@ -64,25 +64,67 @@ def prepare_clip(path:Path, directory:Path, activity:SpeechActivity|None=None, t
         temporary.unlink(missing_ok=True)
     return PreparedClip(str(path.resolve()), digest, str(wav.resolve()), hash_file(wav), duration, speaking, not cautions, tuple(cautions))
 
-class QwenPairs:
-    def __init__(self, server:Path, model:Path, output:Path, backend:str='vulkan', threads:int=8, timeout:float=180.0)->None:
-        if backend not in ('cpu', 'vulkan') or threads < 1 or not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError('qwen_neighbor_invalid_runtime')
+class AudioWorker:
+    def __init__(self, server:Path, model:Path, output:Path, backend:str, threads:int=2)->None:
         self.server_path = server.resolve()
         self.model_path = model.resolve()
-        self.model_sha256 = hash_file(self.model_path)
-        self.runtime_sha256 = hash_file(self.server_path)
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.backend = backend
         self.threads = threads
+        self.process:subprocess.Popen|None = None
+        self.log:Any = None
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def start(self, family:str, task:str)->None:
+        run = self.output / f'server-run-{uuid.uuid4().hex}'
+        run.mkdir()
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        self.url = f'http://127.0.0.1:{port}'
+        config = dict(host='127.0.0.1', port=port, backend=self.backend, threads=self.threads, lazy_load=False,
+            models=[dict(id='neighbor-review', family=family, path=str(self.model_path), task=task, mode='offline')])
+        config_path = run / 'server.json'
+        config_path.write_text(json.dumps(config, indent=2), encoding='utf-8')
+        self.log = (run / 'server.log').open('w', encoding='utf-8')
+        self.process = subprocess.Popen([str(self.server_path), '--config', str(config_path), '--no-ui'],
+            cwd=self.server_path.parent, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT,
+            creationflags=0x08000000 if os.name == 'nt' else 0)
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise RuntimeError('qwen_neighbor_server_exited')
+            try:
+                with self.opener.open(self.url + '/health', timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except (OSError, urllib.error.URLError):
+                time.sleep(0.25)
+        raise RuntimeError('qwen_neighbor_startup_timeout')
+
+    def close(self)->None:
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=15)
+        if self.log is not None:
+            self.log.close()
+
+class QwenPairs(AudioWorker):
+    def __init__(self, server:Path, model:Path, output:Path, backend:str='vulkan', threads:int=8, timeout:float=180.0)->None:
+        if backend not in ('cpu', 'vulkan') or threads < 1 or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('qwen_neighbor_invalid_runtime')
+        super().__init__(server, model, output, backend, threads)
+        self.model_sha256 = hash_file(self.model_path)
+        self.runtime_sha256 = hash_file(self.server_path)
         self.timeout = timeout
         self.fingerprint = hashlib.sha256(json.dumps(dict(model=self.model_sha256, runtime=self.runtime_sha256,
             backend=backend, threads=threads, question=QUESTION, options=OPTIONS, preprocessing=PREPROCESSING), sort_keys=True).encode()).hexdigest()
-        self.process:subprocess.Popen|None = None
         self.connection:sqlite3.Connection|None = None
-        self.log:Any = None
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.history:list[dict[str, Any]] = []
         self.cache_hits = 0
         self.requests = 0
@@ -91,31 +133,8 @@ class QwenPairs:
         try:
             self.connection = sqlite3.connect(self.output / 'pair-cache.sqlite3', timeout=30)
             self.connection.execute('CREATE TABLE IF NOT EXISTS pairs (fingerprint TEXT, left_hash TEXT, right_hash TEXT, score REAL NOT NULL, seconds REAL NOT NULL, PRIMARY KEY(fingerprint,left_hash,right_hash))')
-            run = self.output / f'server-run-{uuid.uuid4().hex}'
-            run.mkdir()
-            with socket.socket() as probe:
-                probe.bind(('127.0.0.1', 0))
-                port = probe.getsockname()[1]
-            self.url = f'http://127.0.0.1:{port}'
-            config = dict(host='127.0.0.1', port=port, backend=self.backend, threads=self.threads, lazy_load=False,
-                models=[dict(id='neighbor-review', family='qwen_audio_jev', path=str(self.model_path), task='cls', mode='offline')])
-            config_path = run / 'server.json'
-            config_path.write_text(json.dumps(config, indent=2), encoding='utf-8')
-            self.log = (run / 'server.log').open('w', encoding='utf-8')
-            self.process = subprocess.Popen([str(self.server_path), '--config', str(config_path), '--no-ui'],
-                cwd=self.server_path.parent, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT,
-                creationflags=0x08000000 if os.name == 'nt' else 0)
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                if self.process.poll() is not None:
-                    raise RuntimeError('qwen_neighbor_server_exited')
-                try:
-                    with self.opener.open(self.url + '/health', timeout=2) as response:
-                        if response.status == 200:
-                            return self
-                except (OSError, urllib.error.URLError):
-                    time.sleep(0.25)
-            raise RuntimeError('qwen_neighbor_startup_timeout')
+            self.start('qwen_audio_jev', 'cls')
+            return self
         except BaseException:
             self.close()
             raise
@@ -162,15 +181,7 @@ class QwenPairs:
         return float(score)
 
     def close(self)->None:
-        if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=15)
-        if self.log is not None:
-            self.log.close()
+        super().close()
         if self.connection is not None:
             self.connection.close()
             self.connection = None

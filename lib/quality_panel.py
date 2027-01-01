@@ -1,0 +1,136 @@
+"""Local audiobook review controls for the Gradio dashboard."""
+from pathlib import Path
+from functools import partial
+import gradio as gr
+from lib.lang import legends
+from tools.voice_quality.qwen import hash_file
+from tools.voice_quality.review import record_decision, run_review, save_listening_cases
+
+def panel():
+    with gr.Accordion(legends['review_title'], open=False, elem_id='gr_quality_review') as group:
+        gr.Markdown(legends['review_help'])
+        voice = gr.Checkbox(label=legends['review_voice'], value=True)
+        wording = gr.Checkbox(label=legends['review_wording'], value=False)
+        run = gr.Button(legends['review_run'], variant='secondary')
+        status = gr.Textbox(show_label=False, interactive=False, visible=False)
+        state = gr.State(None)
+        with gr.Group(visible=False) as results:
+            all_rows = gr.Checkbox(label=legends['review_all'], value=False)
+            location = gr.Dropdown(label=legends['review_location'], choices=[], interactive=True)
+            details = gr.Textbox(show_label=False, interactive=False, lines=3)
+            audio = gr.Audio(show_label=False, interactive=False, type='filepath')
+            holdout = gr.Checkbox(label=legends['review_holdout'], value=False)
+            with gr.Row():
+                accept = gr.Button(legends['review_accepted'])
+                reject = gr.Button(legends['review_rejected'])
+            label = gr.Textbox(show_label=False, interactive=False, visible=False)
+            playlist = gr.File(label=legends['review_playlist'], interactive=False)
+            report = gr.File(label=legends['review_report'], interactive=False)
+    return group, run, (voice, wording, status, state, results, all_rows, location, details, audio,
+        holdout, accept, reject, label, playlist, report)
+
+def choices(review, show_all):
+    if not review:
+        return []
+    entries = []
+    for index, row in enumerate(review['rows']):
+        if not show_all and not row['candidate']:
+            continue
+        caption = legends['review_position'].format(**row)
+        if row['mp3_start']:
+            caption += f" ? {row['mp3_part']} ? {row['mp3_start']} ? {row['mp3_end']}"
+        if row['reasons']:
+            caption += ' ? ' + ', '.join(legends['review_' + key] for key in row['reasons'])
+        entries.append((caption, index))
+    return entries
+
+def selected_row(review, index, session_id, audiobook):
+    if not review or review['session'] != session_id or review['audiobook'] != audiobook:
+        raise ValueError('voice_review_changed_files')
+    if not isinstance(index, int) or index < 0 or index >= len(review['rows']):
+        raise ValueError('review_select')
+    row = review['rows'][index]
+    if hash_file(Path(row['path'])) != row['sha256']:
+        raise ValueError('voice_review_changed_files')
+    return row
+
+def summary_text(summary):
+    lines = [legends['review_summary'].format(**summary)]
+    lines.extend(f"{legends[key]} ? {duration:.1f} s" for key, duration in summary['seconds'].items())
+    if summary['skipped_voice'] or summary['skipped_wording']:
+        lines.append(legends['review_skipped'].format(**summary))
+    evaluation = summary['evaluation']
+    if evaluation['accepted'] or evaluation['rejected']:
+        lines.append(legends['review_evaluation'].format(**evaluation))
+    return '\n'.join(lines)
+
+def connect(controls, session, audiobook, context, ready, take_lock, release_lock, extension, installation):
+    _, run, components = controls
+    (voice, wording, status, state, results, all_rows, location, details, audio,
+        holdout, accept, reject, label, playlist, report) = components
+
+    def reset():
+        return None, gr.update(visible=False), gr.update(visible=False), False, gr.update(choices=[], value=None), None, None
+
+    def review_book(session_id, selected, use_voice, use_wording, progress=gr.Progress()):
+        current = context.get_session(session_id)
+        if not current or current['status'] not in ready or current.get('audiobook_edit_block_id') is not None:
+            return None, gr.update(value=legends['error_editor_unavailable'], visible=True), gr.update(visible=False), None, None
+        take_lock(session_id)
+        try:
+            current['cancellation_requested'] = False
+            def advance(index, total, phase):
+                if current.get('cancellation_requested') or current['status'] == 'disconnected':
+                    raise ValueError('review_cancelled')
+                if index % 10 == 0 or index == total - 1:
+                    progress((index + 1, total), desc=legends[phase])
+            review = run_review(current, selected, installation, extension, use_voice, use_wording, advance)
+            return review, gr.update(value=summary_text(review['summary']), visible=True), gr.update(visible=True), review['playlist'], review['report']
+        except Exception as error:
+            message = legends[str(error)] if str(error) in legends else str(error)
+            return None, gr.update(value=legends['error_voice_review_failed'].format(error=message), visible=True), gr.update(visible=False), None, None
+        finally:
+            release_lock(session_id)
+
+    def populate(review, show_all):
+        entries = choices(review, show_all)
+        return gr.update(choices=entries, value=entries[0][1] if entries else None)
+
+    def listen(review, index, session_id, selected):
+        if index is None:
+            return None, None, False, gr.update(visible=False), gr.update(interactive=False), gr.update(interactive=False)
+        try:
+            row = selected_row(review, index, session_id, selected)
+        except (ValueError, OSError):
+            return legends['voice_review_changed_files'], None, False, gr.update(visible=False), gr.update(interactive=False), gr.update(interactive=False)
+        lines = [f"{row['duration']:.2f} s ? {row['text']}"]
+        for key, text in zip(('review_heard', 'review_slower', 'review_faster'), row.get('readings', [])):
+            lines.append(f'{legends[key]} ? {text}')
+        for window in row.get('windows', []):
+            if window['score'] < row['window_threshold']:
+                lines.append(f"{legends['review_voice']} ? {window['start']:.1f} ? {window['start'] + 2:.1f} s")
+        decision = row.get('decision')
+        saved = gr.update(value=legends['review_' + decision] if decision else '', visible=bool(decision))
+        return '\n'.join(lines), row['path'], row.get('held_out', False), saved, gr.update(interactive=True), gr.update(interactive=True)
+
+    def decide(review, index, session_id, selected, held_out, decision):
+        try:
+            row = selected_row(review, index, session_id, selected)
+            record_decision(Path(review['cache']), row, decision, held_out)
+            row.update(decision=decision, held_out=held_out)
+            save_listening_cases(Path(review['cache']), review['rows'])
+            return review, gr.update(value=legends['review_saved'].format(label=legends['review_' + decision]), visible=True)
+        except (ValueError, OSError) as error:
+            return review, gr.update(value=legends['error_voice_review_failed'].format(error=str(error)), visible=True)
+
+    for component in (session, audiobook):
+        component.change(reset, outputs=[state, status, results, all_rows, location, playlist, report], queue=False, api_visibility='private')
+    run.click(review_book, inputs=[session, audiobook, voice, wording],
+        outputs=[state, status, results, playlist, report], api_visibility='private').then(
+        populate, inputs=[state, all_rows], outputs=location, api_visibility='private')
+    all_rows.change(populate, inputs=[state, all_rows], outputs=location, api_visibility='private')
+    location.change(listen, inputs=[state, location, session, audiobook],
+        outputs=[details, audio, holdout, label, accept, reject], api_visibility='private')
+    for button, decision in ((accept, 'accepted'), (reject, 'rejected')):
+        button.click(partial(decide, decision=decision),
+            inputs=[state, location, session, audiobook, holdout], outputs=[state, label], api_visibility='private')

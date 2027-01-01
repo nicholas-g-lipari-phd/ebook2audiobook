@@ -5270,6 +5270,14 @@ def convert_chapters2audio(session_id:str)->bool:
                     session['blocks_current'] = blocks_current
                     save_db_stamp(session_id)
                     last_save_time = time.monotonic()
+                    try:
+                        from tools.voice_quality.duration import chapter_warnings
+                        warnings = chapter_warnings(Path(sentences_dir) / block_id, sentences, default_audio_proc_format)
+                        for index, reason in warnings.items():
+                            msg = legends['review_duration_warning'].format(block=x, sentence=index, reason=legends['review_' + reason])
+                            show_alert(session_id, {'type': 'warning', 'msg': msg})
+                    except (OSError, RuntimeError, ImportError) as error:
+                        print(legends['review_duration_failed'].format(error=error))
                     if not combine_audio_sentences(session_id, chapter_audio_file, block_id, block_len):
                         show_alert(session_id, {'type': 'warning', 'msg': 'combine_audio_sentences() failed!'})
                         return False

@@ -145,6 +145,7 @@ logo_head = build_logo_head()
 
 def build_interface(args:dict)->gr.Blocks:
     from lib.classes.tts_engines.common.preset_loader import load_engine_presets
+    from lib import quality_panel
     try:
         script_mode = args['script_mode']
         is_gui_process = args['is_gui_process']
@@ -244,6 +245,7 @@ def build_interface(args:dict)->gr.Blocks:
                                             with gr_row_output_split_hours:
                                                 gr_output_split_hours_markdown = gr.Markdown(elem_id='gr_output_split_hours_markdown',elem_classes=['gr-markdown-output-split-hours'], value=legends['gr_output_split_hours_markdown'])
                                                 gr_output_split_hours = gr.Dropdown(label='', elem_id='gr_output_split_hours', choices=options_output_split_hours, type='value', value=default_output_split_hours, interactive=True, scale=1)
+                                review_controls = quality_panel.panel()
                                 with gr.Group(elem_id='gr_group_session', elem_classes=['gr-group']):
                                     gr_session_markdown = gr.Markdown(elem_id='gr_session_markdown', elem_classes=['gr-markdown'], value=legends['gr_session_markdown'])
                                     gr_session_switch_disable_state = gr.State(None)
@@ -1285,6 +1287,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(label=legends['gr_output_channel_list'], choices=[(legends['gr_output_channel_mono'], 'mono'), (legends['gr_output_channel_stereo'], 'stereo')]),
                             gr.update(label=legends['gr_output_split']),
                             gr.update(value=legends['gr_output_split_hours_markdown']),
+                            gr.update(label=legends['review_title']),
                             gr.update(value=legends['gr_session_markdown']),
                             gr.update(value=legends['gr_progress_markdown']),
                             gr.update(value=legends['gr_audiobook_markdown']),
@@ -4203,7 +4206,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_language_markdown, gr_translate_enabled, gr_voice_markdown,
                 gr_voice_file, gr_voice_list, gr_device_markdown, gr_tts_rating, gr_models_markdown,
                 gr_custom_model_file, gr_output_markdown, gr_output_format_list, gr_output_channel_list, gr_output_split,
-                gr_output_split_hours_markdown, gr_session_markdown, gr_progress_markdown, gr_audiobook_markdown, gr_audiobook_sentence,
+                gr_output_split_hours_markdown, review_controls[0], gr_session_markdown, gr_progress_markdown, gr_audiobook_markdown, gr_audiobook_sentence,
                 gr_xtts_temperature, gr_xtts_length_penalty, gr_xtts_num_beams, gr_xtts_repetition_penalty, gr_xtts_top_k,
                 gr_xtts_top_p, gr_xtts_speed, gr_xtts_enable_text_splitting, gr_markdown_tab_bark_params, gr_bark_text_temp,
                 gr_bark_waveform_temp, gr_markdown_tab_zonos_params, gr_zonos_speaking_rate, gr_zonos_emotion_enabled,
@@ -4712,6 +4715,9 @@ def build_interface(args:dict)->gr.Blocks:
                 outputs=[gr_audiobook_files, gr_audiobook_files_state],
                 show_progress_on=[gr_audiobook_list]
             )
+            quality_panel.connect(review_controls, gr_session, gr_audiobook_list, context,
+                (status_tags['READY'], status_tags['END']), _take_lock, _release_lock,
+                default_audio_proc_format, Path(root_dir).parent)
             gr_audiobook_list.change(
                 fn=_change_gr_audiobook_list,
                 inputs=[gr_session, gr_audiobook_list],

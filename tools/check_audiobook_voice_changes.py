@@ -6,9 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 import numpy as np
-from voice_quality.messages import message
-from voice_quality.neighbors import NeighborSettings, analyze_neighbors
-from voice_quality.speakers import SAMPLE_RATE, SpeakerEncoder, SpeechActivity, read_snapshot
+if __package__:
+    from .voice_quality.messages import message
+    from .voice_quality.neighbors import NeighborSettings, analyze_neighbors
+    from .voice_quality.speakers import SAMPLE_RATE, SpeakerEncoder, SpeechActivity, read_snapshot
+else:
+    from voice_quality.messages import message
+    from voice_quality.neighbors import NeighborSettings, analyze_neighbors
+    from voice_quality.speakers import SAMPLE_RATE, SpeakerEncoder, SpeechActivity, read_snapshot
 
 @dataclass(frozen=True)
 class Sentence:
@@ -32,7 +37,7 @@ def expected_voices(text:str, block_voice:str, inline_voice:str|None)->tuple[set
         voices.add(inline_voice or block_voice)
     return voices or {inline_voice or block_voice}, inline_voice
 
-def load_sentences(session:Path, extension:str)->list[Sentence]:
+def load_sentences(session:Path, extension:str, spoken_only:bool=False)->list[Sentence]:
     if session.suffix.lower() == '.db':
         with closing(sqlite3.connect(session.resolve().as_uri() + '?mode=ro', uri=True)) as connection:
             blocks = []
@@ -53,12 +58,18 @@ def load_sentences(session:Path, extension:str)->list[Sentence]:
     for block in blocks:
         if not block.get('keep', True):
             continue
+        if spoken_only and not block.get('text', ' ').strip():
+            continue
         block_id = str(block['id'])
         if PureWindowsPath(block_id).name != block_id or PurePosixPath(block_id).name != block_id or block_id in ('.', '..'):
             raise ValueError('voice_review_invalid_block_id')
         for index, text in enumerate(block.get('sentences', [])):
+            if spoken_only and not any(c.isalnum() for c in text):
+                continue
             path = session.parent / 'chapters' / 'sentences' / block_id / f'{index}.{extension}'
             if not path.is_file():
+                if spoken_only and re.fullmatch(r'\[[^\]]+\]', text.strip()):
+                    continue
                 raise FileNotFoundError(path)
             voices, inline_voice = expected_voices(str(text), str(block.get('voice') or default_voice), inline_voice)
             mixed = len(voices) > 1
@@ -81,11 +92,13 @@ def timestamp(value:float)->str:
     seconds, milliseconds = divmod(milliseconds, 1000)
     return f'{hours:02d}:{minutes:02d}:{seconds:02d}.{milliseconds:03d}'
 
-def read_cues(directory:Path|None)->dict[tuple[int, int], dict[str, Any]]:
+def read_cues(directory:Path|None, stem:str|None=None)->dict[tuple[int, int], dict[str, Any]]:
     result = {}
     if directory is None:
         return result
     for subtitles in sorted(directory.glob('*.vtt')):
+        if stem and not re.fullmatch(re.escape(stem) + r'(?:_part\d+)?', subtitles.stem):
+            continue
         audio = next((subtitles.with_suffix(ext) for ext in ('.mp3', '.m4b', '.flac', '.wav') if subtitles.with_suffix(ext).is_file()), None)
         if audio is None:
             continue
@@ -142,7 +155,10 @@ def write_reports(output:Path, rows:list[dict[str, Any]], summary:dict[str, Any]
             continue
         track = ET.SubElement(tracks, 'track')
         ET.SubElement(track, 'location').text = Path(row['path']).resolve().as_uri()
-        ET.SubElement(track, 'title').text = message('voice_review_track_title', block=row['block'], sentence=row['sentence'], reasons='; '.join(row['reasons']))
+        title = message('voice_review_track_title', block=row['block'], sentence=row['sentence'], reasons=', '.join(row['reasons']))
+        if row.get('mp3_start'):
+            title = f"{row['mp3_part']} | {row['mp3_start']} | {title}"
+        ET.SubElement(track, 'title').text = title
         ET.SubElement(track, 'duration').text = str(round(row['duration'] * 1000))
     ET.indent(playlist)
     ET.ElementTree(playlist).write(output / 'candidates.xspf', encoding='utf-8', xml_declaration=True)
