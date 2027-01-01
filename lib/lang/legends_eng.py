@@ -711,6 +711,8 @@ legends = {
     'gr_upload_or': 'or',
     'gr_upload_click_to_upload': 'Click to Upload',
     'review_title': 'Sentence checks',
+    'review_book': 'Selected audiobook',
+    'review_choose_book': 'Select an audiobook on the Dashboard.',
     'review_help': 'Checks all parts of the selected audiobook. Duration runs first. Voice uses WeSpeaker or XTTS. English wording uses local Qwen3-ASR and can take several minutes.',
     'review_voice': 'Voice consistency',
     'review_wording': 'English wording',

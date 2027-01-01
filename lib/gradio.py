@@ -245,7 +245,6 @@ def build_interface(args:dict)->gr.Blocks:
                                             with gr_row_output_split_hours:
                                                 gr_output_split_hours_markdown = gr.Markdown(elem_id='gr_output_split_hours_markdown',elem_classes=['gr-markdown-output-split-hours'], value=legends['gr_output_split_hours_markdown'])
                                                 gr_output_split_hours = gr.Dropdown(label='', elem_id='gr_output_split_hours', choices=options_output_split_hours, type='value', value=default_output_split_hours, interactive=True, scale=1)
-                                review_controls = quality_panel.panel()
                                 with gr.Group(elem_id='gr_group_session', elem_classes=['gr-group']):
                                     gr_session_markdown = gr.Markdown(elem_id='gr_session_markdown', elem_classes=['gr-markdown'], value=legends['gr_session_markdown'])
                                     gr_session_switch_disable_state = gr.State(None)
@@ -670,6 +669,8 @@ def build_interface(args:dict)->gr.Blocks:
                             gr_abs_audiobook = gr.Textbox(elem_id='gr_abs_audiobook', label=legends['gr_abs_audiobook'], lines=1, max_lines=1, interactive=False, visible=True)
                             gr_abs_status = gr.Textbox(elem_id='gr_abs_status', label=legends['gr_abs_status'], lines=1, max_lines=1, interactive=False, visible=True)
                             gr_abs_upload_btn = gr.Button(elem_id='gr_abs_upload_btn', value='🡅', elem_classes=['gr-abs-upload-btn'], variant='secondary', interactive=False)
+
+                    review_controls = quality_panel.panel()
 
             gr_blocks_page = gr.Number(value=0, visible=False, precision=0)
             gr_blocks_data = gr.State([])
@@ -1268,6 +1269,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(label=legends['gr_tab_chattts_params']),
                             gr.update(label=legends['gr_tab_csm_params']),
                             gr.update(label=legends['gr_tab_abs_params']),
+                            gr.update(label=legends['review_title']),
                             gr.update(value=legends['gr_import_markdown']),
                             gr.update(label=legends['gr_ebook_textarea']),
                             gr.update(choices=[(legends['gr_ebook_mode_file'],ebook_modes['SINGLE']), (legends['gr_ebook_mode_directory'],ebook_modes['DIRECTORY']), (legends['gr_ebook_mode_text'],ebook_modes['TEXT'])]),
@@ -1287,7 +1289,6 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(label=legends['gr_output_channel_list'], choices=[(legends['gr_output_channel_mono'], 'mono'), (legends['gr_output_channel_stereo'], 'stereo')]),
                             gr.update(label=legends['gr_output_split']),
                             gr.update(value=legends['gr_output_split_hours_markdown']),
-                            gr.update(label=legends['review_title']),
                             gr.update(value=legends['gr_session_markdown']),
                             gr.update(value=legends['gr_progress_markdown']),
                             gr.update(value=legends['gr_audiobook_markdown']),
@@ -4202,11 +4203,11 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_zonos_emotion_enabled, gr_group_zonos_emotion_sliders
             ]
             outputs_ui_language = [
-                gr_tab_main, gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_tab_abs_params, gr_import_markdown, gr_ebook_textarea,
+                gr_tab_main, gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_tab_abs_params, review_controls[0], gr_import_markdown, gr_ebook_textarea,
                 gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_language_markdown, gr_translate_enabled, gr_voice_markdown,
                 gr_voice_file, gr_voice_list, gr_device_markdown, gr_tts_rating, gr_models_markdown,
                 gr_custom_model_file, gr_output_markdown, gr_output_format_list, gr_output_channel_list, gr_output_split,
-                gr_output_split_hours_markdown, review_controls[0], gr_session_markdown, gr_progress_markdown, gr_audiobook_markdown, gr_audiobook_sentence,
+                gr_output_split_hours_markdown, gr_session_markdown, gr_progress_markdown, gr_audiobook_markdown, gr_audiobook_sentence,
                 gr_xtts_temperature, gr_xtts_length_penalty, gr_xtts_num_beams, gr_xtts_repetition_penalty, gr_xtts_top_k,
                 gr_xtts_top_p, gr_xtts_speed, gr_xtts_enable_text_splitting, gr_markdown_tab_bark_params, gr_bark_text_temp,
                 gr_bark_waveform_temp, gr_markdown_tab_zonos_params, gr_zonos_speaking_rate, gr_zonos_emotion_enabled,

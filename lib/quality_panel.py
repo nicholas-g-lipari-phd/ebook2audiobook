@@ -7,26 +7,30 @@ from tools.voice_quality.qwen import hash_file
 from tools.voice_quality.review import record_decision, run_review, save_listening_cases
 
 def panel():
-    with gr.Accordion(legends['review_title'], open=False, elem_id='gr_quality_review') as group:
-        gr.Markdown(legends['review_help'])
-        voice = gr.Checkbox(label=legends['review_voice'], value=True)
-        wording = gr.Checkbox(label=legends['review_wording'], value=False)
-        run = gr.Button(legends['review_run'], variant='secondary')
-        status = gr.Textbox(show_label=False, interactive=False, visible=False)
-        state = gr.State(None)
-        with gr.Group(visible=False) as results:
-            all_rows = gr.Checkbox(label=legends['review_all'], value=False)
-            location = gr.Dropdown(label=legends['review_location'], choices=[], interactive=True)
-            details = gr.Textbox(show_label=False, interactive=False, lines=3)
-            audio = gr.Audio(show_label=False, interactive=False, type='filepath')
-            holdout = gr.Checkbox(label=legends['review_holdout'], value=False)
-            with gr.Row():
-                accept = gr.Button(legends['review_accepted'])
-                reject = gr.Button(legends['review_rejected'])
-            label = gr.Textbox(show_label=False, interactive=False, visible=False)
-            playlist = gr.File(label=legends['review_playlist'], interactive=False)
-            report = gr.File(label=legends['review_report'], interactive=False)
-    return group, run, (voice, wording, status, state, results, all_rows, location, details, audio,
+    with gr.Tab(legends['review_title'], elem_id='gr_quality_review', elem_classes='gr-tab') as tab:
+        with gr.Row():
+            with gr.Column(scale=1, min_width=280):
+                selected_book = gr.Textbox(label=legends['review_book'], interactive=False, max_lines=1)
+                gr.Markdown(legends['review_help'])
+                voice = gr.Checkbox(label=legends['review_voice'], value=True)
+                wording = gr.Checkbox(label=legends['review_wording'], value=False)
+                run = gr.Button(legends['review_run'], variant='secondary')
+                status = gr.Textbox(show_label=False, interactive=False, visible=False)
+                state = gr.State(None)
+            with gr.Column(scale=2, min_width=320, visible=False) as results:
+                all_rows = gr.Checkbox(label=legends['review_all'], value=False)
+                location = gr.Dropdown(label=legends['review_location'], choices=[], interactive=True)
+                details = gr.Textbox(show_label=False, interactive=False, lines=3)
+                audio = gr.Audio(show_label=False, interactive=False, type='filepath')
+                holdout = gr.Checkbox(label=legends['review_holdout'], value=False)
+                with gr.Row():
+                    accept = gr.Button(legends['review_accepted'])
+                    reject = gr.Button(legends['review_rejected'])
+                label = gr.Textbox(show_label=False, interactive=False, visible=False)
+                with gr.Row():
+                    playlist = gr.File(label=legends['review_playlist'], interactive=False)
+                    report = gr.File(label=legends['review_report'], interactive=False)
+    return tab, run, (selected_book, voice, wording, status, state, results, all_rows, location, details, audio,
         holdout, accept, reject, label, playlist, report)
 
 def choices(review, show_all):
@@ -65,8 +69,8 @@ def summary_text(summary):
     return '\n'.join(lines)
 
 def connect(controls, session, audiobook, context, ready, take_lock, release_lock, extension, installation):
-    _, run, components = controls
-    (voice, wording, status, state, results, all_rows, location, details, audio,
+    tab, run, components = controls
+    (selected_book, voice, wording, status, state, results, all_rows, location, details, audio,
         holdout, accept, reject, label, playlist, report) = components
 
     def reset():
@@ -127,6 +131,11 @@ def connect(controls, session, audiobook, context, ready, take_lock, release_loc
         except (ValueError, OSError) as error:
             return review, gr.update(value=legends['error_voice_review_failed'].format(error=str(error)), visible=True)
 
+    def book_name(selected):
+        return Path(selected).name if selected else legends['review_choose_book']
+
+    for event in (tab.select, audiobook.change):
+        event(book_name, inputs=audiobook, outputs=selected_book, queue=False, show_progress='hidden', api_visibility='private')
     for component in (session, audiobook):
         component.change(reset, outputs=[state, status, results, all_rows, location, playlist, report], queue=False, api_visibility='private')
     run.click(starting, outputs=[run, status, results, state], queue=False, show_progress='hidden',
