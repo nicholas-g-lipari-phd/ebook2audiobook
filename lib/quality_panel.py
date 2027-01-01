@@ -72,6 +72,10 @@ def connect(controls, session, audiobook, context, ready, take_lock, release_loc
     def reset():
         return None, gr.update(visible=False), gr.update(visible=False), False, gr.update(choices=[], value=None), None, None
 
+    def starting():
+        return (gr.update(interactive=False), gr.update(visible=True, value=legends['review_starting']),
+            gr.update(visible=False), None)
+
     def review_book(session_id, selected, use_voice, use_wording, progress=gr.Progress()):
         current = context.get_session(session_id)
         if not current or current['status'] not in ready or current.get('audiobook_edit_block_id') is not None:
@@ -83,7 +87,7 @@ def connect(controls, session, audiobook, context, ready, take_lock, release_loc
                 if current.get('cancellation_requested') or current['status'] == 'disconnected':
                     raise ValueError('review_cancelled')
                 if index % 10 == 0 or index == total - 1:
-                    progress((index + 1, total), desc=legends[phase])
+                    progress((index + 1, total), desc=f'{legends[phase]} ? {index + 1}/{total}')
             review = run_review(current, selected, installation, extension, use_voice, use_wording, advance)
             return review, gr.update(value=summary_text(review['summary']), visible=True), gr.update(visible=True), review['playlist'], review['report']
         except Exception as error:
@@ -125,8 +129,11 @@ def connect(controls, session, audiobook, context, ready, take_lock, release_loc
 
     for component in (session, audiobook):
         component.change(reset, outputs=[state, status, results, all_rows, location, playlist, report], queue=False, api_visibility='private')
-    run.click(review_book, inputs=[session, audiobook, voice, wording],
-        outputs=[state, status, results, playlist, report], api_visibility='private').then(
+    run.click(starting, outputs=[run, status, results, state], queue=False, show_progress='hidden',
+        api_visibility='private').then(
+        review_book, inputs=[session, audiobook, voice, wording],
+        outputs=[state, status, results, playlist, report], show_progress_on=[status], api_visibility='private').then(
+        lambda: gr.update(interactive=True), outputs=run, queue=False, show_progress='hidden', api_visibility='private').then(
         populate, inputs=[state, all_rows], outputs=location, api_visibility='private')
     all_rows.change(populate, inputs=[state, all_rows], outputs=location, api_visibility='private')
     location.change(listen, inputs=[state, location, session, audiobook],

@@ -718,6 +718,7 @@ legends = {
     'review_windows': 'Checking voice changes within sentences',
     'review_alignment': 'Verifying export times',
     'review_run': 'Check sentences',
+    'review_starting': 'Checking saved sentences for the selected audiobook?',
     'review_all': 'Show all sentences',
     'review_location': 'Sentence',
     'review_position': 'Block {block} ? sentence {sentence}',
