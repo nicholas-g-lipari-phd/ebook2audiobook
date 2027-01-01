@@ -110,6 +110,52 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected_row(self.run_check(), 0, 'other', str(self.book))
 
+    def test_review_render_and_save(self):
+        import gradio as gr
+        from types import SimpleNamespace
+        from lib.quality_panel import connect, panel
+
+        review = self.run_check()
+        row = review['rows'][3]
+        source = Path(row['path'])
+        before = source.read_bytes()
+        self.session['status'] = 'ready'
+        context = SimpleNamespace(get_session=lambda sid:self.session)
+        def open_edit(sid, selected, cue, target):
+            self.assertEqual(target['sentence'], 3)
+            self.session['audiobook_edit_block_id'] = 'test'
+            return None, dict(visible=True)
+        def render_edit(sid, text, path):
+            self.session['audiobook_edit_preview_text'] = text
+            sf.write(path, np.ones(16000*4)*.2, 16000)
+            return None, None, dict(interactive=True)
+        def save_edit(sid, text, review):
+            self.assertTrue(review)
+            Path(self.session['audiobook_edit_preview']).replace(source)
+            return [None, dict(visible=False)] + [None]*7 + [dict(visible=True)]
+        with gr.Blocks(analytics_enabled=False) as app:
+            controls = panel()
+            connect(controls, gr.Textbox(), gr.Dropdown(), context, ('ready',), Mock(), Mock(),
+                'flac', self.root, open_edit, render_edit, save_edit, gr.Button())
+        callbacks = {fn.api_name:fn.fn for fn in app.fns.values()}
+        args = (review, 3, 'local', str(self.book))
+        preview = callbacks['render_take'](*args, None)[0]
+        self.assertEqual(source.read_bytes(), before)
+        self.assertIsNone(self.session['audiobook_edit_block_id'])
+        callbacks['clear_take'](preview)
+        self.assertFalse(Path(preview['path']).exists())
+        preview = callbacks['render_take'](*args, None)[0]
+        self.assertIsNotNone(callbacks['save_take'](review, 4, 'local', str(self.book), preview, True)[1])
+        self.assertEqual(source.read_bytes(), before)
+        saved = callbacks['save_take'](*args, preview, True)
+        self.assertIsNone(saved[1])
+        self.assertTrue(saved[6]['visible'])
+        self.assertEqual(review['rows'][3]['sha256'], hash_file(source))
+        self.assertEqual(review['rows'][3]['duration'], 4)
+        self.assertEqual(review['rows'][3]['mp3_start'], '')
+        self.assertIsNotNone(callbacks['save_take'](*args, preview, True)[1])
+        self.assertIsNotNone(callbacks['render_take'](*args, None)[0])
+
     def test_transcript_cache(self):
         import io
         server = self.root / 'server'

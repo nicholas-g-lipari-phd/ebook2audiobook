@@ -1926,6 +1926,9 @@ def build_interface(args:dict)->gr.Blocks:
                 return gr.update(), gr.update(), gr.update(), gr.update()
 
             def _click_gr_audiobook_edit_btn(session_id:str, audiobook:str|None, cue:str|None)->tuple:
+                return _open_audiobook_edit(session_id, audiobook, cue)
+
+            def _open_audiobook_edit(session_id:str, audiobook:str|None, cue:str|None, review_row:dict|None=None)->tuple:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
@@ -1940,7 +1943,7 @@ def build_interface(args:dict)->gr.Blocks:
                             cue_text = ''.join(str(cue_data.get('text', '')).split())
                             # interlude cues carry the WebVTT id "interlude <block index>", see combine_audio_chapters()
                             interlude = int(cue_data['interlude']) if cue_data.get('interlude') is not None else None
-                            if cue_idx < 0 and interlude is None:
+                            if cue_idx < 0 and interlude is None and review_row is None:
                                 error = legends['error_no_sentence_at_position']
                             else:
                                 stem = Path(audiobook).stem
@@ -1954,7 +1957,8 @@ def build_interface(args:dict)->gr.Blocks:
                                         base_name = part_match.group(1)
                                         process_dir = os.path.join(session['session_dir'], hashlib.md5(base_name.encode()).hexdigest())
                                         part_width = len(part_match.group(2))
-                                        for part_num in range(1, int(part_match.group(2))):
+                                        previous_parts = range(1, int(part_match.group(2))) if review_row is None else ()
+                                        for part_num in previous_parts:
                                             part_vtt = Path(audiobook).with_name(f'{base_name}_part{part_num:0{part_width}d}.vtt')
                                             if not part_vtt.exists():
                                                 error = legends['error_vtt_missing'].format(name=part_vtt.name)
@@ -2049,18 +2053,32 @@ def build_interface(args:dict)->gr.Blocks:
                                         block_id = None
                                         sentence_idx = None
                                         sentence = None
-                                        for block in blocks_saved.get('blocks', []):
-                                            if block_id is not None:
-                                                break
-                                            if not (block['keep'] and block['text'].strip()):
-                                                continue
-                                            for j, s in enumerate(block.get('sentences', [])):
-                                                if not any(c.isalnum() for c in str(s)):
-                                                    continue
-                                                if cue_count == target_idx:
-                                                    block_id, sentence_idx, sentence = get_sanitized(str(block['id'])), j, str(s)
+                                        if review_row is not None:
+                                            # The review spans every part and can include clips without a current VTT cue.
+                                            blocks = blocks_saved['blocks']
+                                            if 0 <= review_row['block'] < len(blocks) and session.get('sentences_dir'):
+                                                block = blocks[review_row['block']]
+                                                index = review_row['sentence']
+                                                if block['keep'] and 0 <= index < len(block['sentences']):
+                                                    block_id = get_sanitized(str(block['id']))
+                                                    sentence_idx = index
+                                                    sentence = str(block['sentences'][index])
+                                                    path = Path(session['sentences_dir'], block_id, f'{index}.{default_audio_proc_format}')
+                                                    if path.resolve() != Path(review_row['path']) or sentence != review_row['text']:
+                                                        block_id = None
+                                        else:
+                                            for block in blocks_saved.get('blocks', []):
+                                                if block_id is not None:
                                                     break
-                                                cue_count += 1
+                                                if not (block['keep'] and block['text'].strip()):
+                                                    continue
+                                                for j, s in enumerate(block.get('sentences', [])):
+                                                    if not any(c.isalnum() for c in str(s)):
+                                                        continue
+                                                    if cue_count == target_idx:
+                                                        block_id, sentence_idx, sentence = get_sanitized(str(block['id'])), j, str(s)
+                                                        break
+                                                    cue_count += 1
                                         session['audiobook_edit_pending'] = os.path.exists(os.path.join(session['process_dir'], f"__edit_pending_{session['final_name']}"))
                                         if block_id is None:
                                             error = legends['error_sentence_not_found']
@@ -2100,6 +2118,9 @@ def build_interface(args:dict)->gr.Blocks:
                 return tuple(gr.update() for _ in range(12))
 
             def _click_gr_audiobook_edit_sentence_btn(session_id:str, text:str|None)->tuple:
+                return _render_edit_sentence(session_id, text)
+
+            def _render_edit_sentence(session_id:str, text:str|None, review_path:str|None=None)->tuple:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False) and session.get('audiobook_edit_interlude') is not None:
@@ -2188,9 +2209,10 @@ def build_interface(args:dict)->gr.Blocks:
                         else:
                             # numbers read as in the book (1960s -> nineteen sixties): the length check, the preview and ✔ go by the words
                             # spoken, shown in the box as ✔ saves only the text ◉ converted
-                            words = sentence2words(text, lang, lang_iso1, block.get('tts_engine') or session['tts_engine'], ' '.join(map(str, sentences)))
-                            if words != text:
-                                text, box = words, gr.update(value=words)
+                            if review_path is None:
+                                words = sentence2words(text, lang, lang_iso1, block.get('tts_engine') or session['tts_engine'], ' '.join(map(str, sentences)))
+                                if words != text:
+                                    text, box = words, gr.update(value=words)
                             sentence_len = len(' '.join(SML_TAG_PATTERN.sub('', text).split()))
                             if not any(c.isalnum() for c in text):
                                 error = legends['error_sentence_no_alnum']
@@ -2205,7 +2227,7 @@ def build_interface(args:dict)->gr.Blocks:
                             if dropped > 0:
                                 msg = legends['msg_sml_duration_dropped'].format(count=dropped)
                                 show_alert(session_id, {"type": "warning", "msg": msg})
-                            preview_file = os.path.join(session['process_dir'], f'__edit_preview.{default_audio_proc_format}')
+                            preview_file = review_path or os.path.join(session['process_dir'], f'__edit_preview.{default_audio_proc_format}')
                             if os.path.exists(preview_file):
                                 os.unlink(preview_file)
                             session['audiobook_edit_preview'] = None
@@ -2249,6 +2271,9 @@ def build_interface(args:dict)->gr.Blocks:
                 return gr.update(), gr.update(interactive=True), gr.update(interactive=False), gr.update(interactive=True), gr.update()
 
             def _click_gr_audiobook_edit_save_btn(session_id:str, text:str|None)->tuple:
+                return _save_edit_sentence(session_id, text)
+
+            def _save_edit_sentence(session_id:str, text:str|None, review:bool=False)->tuple:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False) and session.get('audiobook_edit_interlude') is not None:
@@ -2349,27 +2374,32 @@ def build_interface(args:dict)->gr.Blocks:
                                     print(msg)
                                     progress_bar(0.0, desc=msg)
                                     os.replace(sentence_file, backup_file)
-                                    os.replace(preview_file, sentence_file)
+                                    try:
+                                        os.replace(preview_file, sentence_file)
+                                    except OSError:
+                                        os.replace(backup_file, sentence_file)
+                                        raise
                                     session['audiobook_edit_preview'] = None
                                     if combine_audio_sentences(session_id, chapter_file, block_id, sentence_count):
-                                        # block_hash() covers the sentences: current and saved must get the very same
-                                        # edit, or the next resume sees a changed block and reconverts it
-                                        blocks_current = session['blocks_current']
-                                        for blocks_data in (blocks_saved, blocks_current):
-                                            for b in blocks_data.get('blocks', []):
-                                                if b['id'] == block_id:
-                                                    sentences = list(b.get('sentences', []))
-                                                    if sentence_idx < len(sentences):
-                                                        old_sentence = sentences[sentence_idx]
-                                                        sentences[sentence_idx] = text
-                                                        b['sentences'] = sentences
-                                                        if old_sentence and b.get('text', '').count(old_sentence) == 1:
-                                                            b['text'] = b['text'].replace(old_sentence, text, 1)
-                                                    break
-                                        session['blocks_saved'] = blocks_saved
-                                        session['blocks_current'] = blocks_current
-                                        save_db_blocks(session_id)
-                                        save_json_blocks(session_id, 'blocks_saved')
+                                        if not review:
+                                            # block_hash() covers the sentences: current and saved must get the very same
+                                            # edit, or the next resume sees a changed block and reconverts it
+                                            blocks_current = session['blocks_current']
+                                            for blocks_data in (blocks_saved, blocks_current):
+                                                for b in blocks_data.get('blocks', []):
+                                                    if b['id'] == block_id:
+                                                        sentences = list(b.get('sentences', []))
+                                                        if sentence_idx < len(sentences):
+                                                            old_sentence = sentences[sentence_idx]
+                                                            sentences[sentence_idx] = text
+                                                            b['sentences'] = sentences
+                                                            if old_sentence and b.get('text', '').count(old_sentence) == 1:
+                                                                b['text'] = b['text'].replace(old_sentence, text, 1)
+                                                        break
+                                            session['blocks_saved'] = blocks_saved
+                                            session['blocks_current'] = blocks_current
+                                            save_db_blocks(session_id)
+                                            save_json_blocks(session_id, 'blocks_saved')
                                         os.unlink(backup_file)
                                     else:
                                         os.replace(backup_file, sentence_file)
@@ -4718,7 +4748,8 @@ def build_interface(args:dict)->gr.Blocks:
             )
             quality_panel.connect(review_controls, gr_session, gr_audiobook_list, context,
                 (status_tags['READY'], status_tags['END']), _take_lock, _release_lock,
-                default_audio_proc_format, Path(root_dir).parent)
+                default_audio_proc_format, Path(root_dir).parent, _open_audiobook_edit, _render_edit_sentence,
+                _save_edit_sentence, gr_audiobook_export_btn)
             gr_audiobook_list.change(
                 fn=_change_gr_audiobook_list,
                 inputs=[gr_session, gr_audiobook_list],
