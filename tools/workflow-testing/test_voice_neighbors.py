@@ -93,20 +93,20 @@ class VoiceNeighborTests(unittest.TestCase):
         self.assertEqual(voices, {'reference.wav', 'alternate.wav'})
         self.assertIsNone(active)
 
-    def test_playlist_keeps_verified_offsets_and_excludes_stale_candidates(self)->None:
+    def test_playlist_uses_short_sentences_and_excludes_stale_candidates(self)->None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             row = dict(block=1, sentence=2, candidate=True, reasons=['automated_candidate'],
                 path=str(root / 'sentence.flac'), playlist_source=str(root / 'part.mp3'),
-                playlist_start=1.25, playlist_end=4.5, stale=False)
+                playlist_start=1.25, playlist_end=4.5, duration=3.25, stale=False)
             stale = dict(row, sentence=3, stale=True)
             write_reports(root, [row, stale], dict(test=True))
             playlist = ET.parse(root / 'candidates.xspf')
             tracks = playlist.findall('.//{http://xspf.org/ns/0/}track')
             self.assertEqual(len(tracks), 1)
-            self.assertEqual(tracks[0].find('{http://xspf.org/ns/0/}location').text, (root / 'part.mp3').as_uri())
-            options = tracks[0].findall('.//{http://www.videolan.org/vlc/playlist/ns/0/}option')
-            self.assertEqual([item.text for item in options], ['start-time=1.250', 'stop-time=4.500'])
+            self.assertEqual(tracks[0].find('{http://xspf.org/ns/0/}location').text, (root / 'sentence.flac').as_uri())
+            self.assertEqual(tracks[0].find('{http://xspf.org/ns/0/}duration').text, '3250')
+            self.assertEqual(tracks[0].findall('{http://xspf.org/ns/0/}extension'), [])
 
     def test_saved_json_keeps_original_block_and_sentence_numbers(self)->None:
         with tempfile.TemporaryDirectory() as directory:

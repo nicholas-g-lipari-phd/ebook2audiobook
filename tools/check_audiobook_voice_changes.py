@@ -137,18 +137,13 @@ def write_reports(output:Path, rows:list[dict[str, Any]], summary:dict[str, Any]
     playlist = ET.Element('playlist', version='1', xmlns='http://xspf.org/ns/0/')
     ET.SubElement(playlist, 'title').text = message('voice_review_playlist_title')
     tracks = ET.SubElement(playlist, 'trackList')
-    vlc = 'http://www.videolan.org/vlc/playlist/ns/0/'
-    ET.register_namespace('vlc', vlc)
     for row in rows:
         if not row['candidate'] or row.get('stale', False):
             continue
         track = ET.SubElement(tracks, 'track')
-        ET.SubElement(track, 'location').text = Path(row.get('playlist_source', row['path'])).resolve().as_uri()
+        ET.SubElement(track, 'location').text = Path(row['path']).resolve().as_uri()
         ET.SubElement(track, 'title').text = message('voice_review_track_title', block=row['block'], sentence=row['sentence'], reasons='; '.join(row['reasons']))
-        if 'playlist_start' in row:
-            extension = ET.SubElement(track, 'extension', application='http://www.videolan.org/vlc/playlist/0')
-            ET.SubElement(extension, f'{{{vlc}}}option').text = f"start-time={row['playlist_start']:.3f}"
-            ET.SubElement(extension, f'{{{vlc}}}option').text = f"stop-time={row['playlist_end']:.3f}"
+        ET.SubElement(track, 'duration').text = str(round(row['duration'] * 1000))
     ET.indent(playlist)
     ET.ElementTree(playlist).write(output / 'candidates.xspf', encoding='utf-8', xml_declaration=True)
 

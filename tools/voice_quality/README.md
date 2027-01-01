@@ -2,6 +2,8 @@
 
 This standalone analysis tool compares consecutive saved sentences with local WeSpeaker embeddings. It checks each sentence against both immediate neighbors and compares those neighbors with each other. A fixed reference profile is consulted at intervals and around suspected changes. Reports identify automated listening candidates.
 
+The [Qwen neighbor checker](QWEN_NEIGHBORS.md) uses direct audio-pair probabilities with the same decision rules and its own calibration, local worker and cache.
+
 ## Run
 
 Use the installation's Python environment and existing local model files. The speaker model must be the WeSpeaker VoxCeleb ResNet34 ONNX export using 80-bin Kaldi filterbanks. The optional speech-activity model is Silero VAD ONNX. The application environment needs NumPy, PyTorch, TorchAudio, ONNX Runtime, SoundFile, and SciPy. Export verification also uses FFmpeg.
@@ -45,7 +47,7 @@ Known changes of block voice split the comparison groups. Inline voice directive
 - `results.json` contains settings, version hashes, counts, raw neighbor and reference scores, decisions, and cautions.
 - `all-sentences.csv` retains every sentence, including unflagged ones.
 - `candidates.csv` contains the flagged sentences in reading order.
-- `candidates.xspf` plays current sentence files. When an export directory is supplied and waveform alignment verifies a candidate, its playlist entry uses the exported audio with a short lead-in.
+- `candidates.xspf` plays current sentence files directly with their short durations. Verified export offsets remain available in the reports.
 - `embedding-cache` is keyed by model and source-audio content hashes. A changed sentence is encoded again.
 
 Block and sentence numbers retain the application's zero-based numbering. MP3 timestamps are populated only after duration and waveform alignment checks. An export that differs from the current sentence keeps an explicit verification status and uses the current sentence file for listening. Files changed during analysis are marked stale, excluded from the playlist, and cause exit status 2. Re-running refreshes their content-hashed embeddings.
@@ -71,4 +73,4 @@ python_env/Scripts/python.exe tools/workflow-testing/test_voice_neighbors.py
 
 Speaker embeddings can vary with emotion, screaming, phonetic content, and short speech. The optional VAD excludes speech-poor segments from identity decisions, while their scores and cautions remain in the report. Extended vocalizations are also treated cautiously. A sentence embedding can still conceal a brief change inside that sentence. The separately archived overlapping-window experiment addresses that case.
 
-The [experiment history](EXPERIMENTS.md) records why direct reference thresholds were insufficient and what the earlier Qwen and WeSpeaker checks measured. The historical `attempts` snapshots use placeholder session and book identifiers and retain their experimental setup assumptions. Current private sessions and generated results belong in the installation's ignored runtime directories.
+The [archived experiment history](https://github.com/nicholas-g-lipari-phd/ebook2audiobook/blob/research/voice-consistency-review-20261231/tools/voice_quality/EXPERIMENTS.md) records why direct reference thresholds were insufficient and what the earlier Qwen and WeSpeaker checks measured. The historical `attempts` snapshots on that branch use placeholder session and book identifiers and retain their experimental setup assumptions. Current private sessions and generated results belong in the installation's ignored runtime directories.

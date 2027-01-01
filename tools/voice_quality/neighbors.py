@@ -22,23 +22,39 @@ def contiguous_groups(groups:Sequence[str])->list[tuple[int, int]]:
     return runs
 
 def analyze_neighbors(embeddings:np.ndarray, check_reference:Callable[[int], float|None], groups:Sequence[str]|None=None, eligible:Sequence[bool]|None=None, settings:NeighborSettings|None=None)->dict[str, Any]:
+    vectors = np.asarray(embeddings, dtype=np.float64)
+    if vectors.ndim != 2 or not np.isfinite(vectors).all():
+        raise ValueError('voice_review_invalid_embeddings')
+    count = len(vectors)
+    eligible = list(eligible) if eligible is not None else [True] * count
+    if len(eligible) != count:
+        raise ValueError('voice_review_mismatched_inputs')
+    norms = np.linalg.norm(vectors, axis=1)
+    usable = [bool(eligible[index] and norms[index] > 1e-12) for index in range(count)]
+    vectors = vectors / np.maximum(norms[:, None], 1e-12)
+
+    def similarity(left:int, right:int)->float|None:
+        if norms[left] <= 0 or norms[right] <= 0:
+            return None
+        return float(np.clip(vectors[left] @ vectors[right], -1.0, 1.0))
+
+    return analyze_pairwise(count, similarity, check_reference, groups, usable, settings)
+
+def analyze_pairwise(count:int, compare:Callable[[int, int], float|None], check_reference:Callable[[int], float|None], groups:Sequence[str]|None=None, eligible:Sequence[bool]|None=None, settings:NeighborSettings|None=None)->dict[str, Any]:
     settings = settings or NeighborSettings()
     for value in (settings.edge_threshold, settings.bridge_threshold, settings.reference_threshold):
         if not 0 <= value <= 1:
             raise ValueError('voice_review_invalid_thresholds')
     if settings.anchor_interval < 1:
         raise ValueError('voice_review_invalid_interval')
-    vectors = np.asarray(embeddings, dtype=np.float64)
-    if vectors.ndim != 2 or not np.isfinite(vectors).all():
-        raise ValueError('voice_review_invalid_embeddings')
-    count = len(vectors)
+    if count < 0:
+        raise ValueError('voice_review_mismatched_inputs')
     groups = list(groups) if groups is not None else ['default'] * count
     eligible = list(eligible) if eligible is not None else [True] * count
     if len(groups) != count or len(eligible) != count:
         raise ValueError('voice_review_mismatched_inputs')
-    norms = np.linalg.norm(vectors, axis=1)
-    usable = [bool(eligible[index] and norms[index] > 1e-12) for index in range(count)]
-    vectors = vectors / np.maximum(norms[:, None], 1e-12)
+    usable = [bool(value) for value in eligible]
+    pairs:dict[tuple[int, int], float|None] = {}
     edges:list[float|None] = [None] * max(0, count - 1)
     bridges:list[float|None] = [None] * count
     reasons:list[set[str]] = [set() for _ in range(count)]
@@ -49,8 +65,14 @@ def analyze_neighbors(embeddings:np.ndarray, check_reference:Callable[[int], flo
     trusted_indices:list[int|None] = [None] * count
     runs = contiguous_groups(groups)
 
-    def similarity(left:int, right:int)->float:
-        return float(np.clip(vectors[left] @ vectors[right], -1.0, 1.0))
+    def similarity(left:int, right:int)->float|None:
+        key = (left, right)
+        if key not in pairs:
+            score = compare(left, right)
+            if score is not None and (not math.isfinite(score) or not -1 <= score <= 1):
+                raise ValueError('voice_review_invalid_pair_score')
+            pairs[key] = score
+        return pairs[key]
 
     def probe(index:int, reason:str)->float|None:
         if not usable[index]:
@@ -68,10 +90,10 @@ def analyze_neighbors(embeddings:np.ndarray, check_reference:Callable[[int], flo
         return score is not None and score < settings.reference_threshold
 
     for index in range(count - 1):
-        if groups[index] == groups[index + 1] and norms[index] > 0 and norms[index + 1] > 0:
+        if groups[index] == groups[index + 1]:
             edges[index] = similarity(index, index + 1)
     for index in range(1, count - 1):
-        if groups[index - 1] == groups[index] == groups[index + 1] and norms[index - 1] > 0 and norms[index + 1] > 0:
+        if groups[index - 1] == groups[index] == groups[index + 1]:
             bridges[index] = similarity(index - 1, index + 1)
     for start, stop in runs:
         members = [index for index in range(start, stop) if usable[index]]
@@ -99,7 +121,7 @@ def analyze_neighbors(embeddings:np.ndarray, check_reference:Callable[[int], flo
             if trusted is not None:
                 trusted_scores[index] = similarity(trusted, index)
                 trusted_indices[index] = trusted
-                if trusted_scores[index] < settings.edge_threshold:
+                if trusted_scores[index] is not None and trusted_scores[index] < settings.edge_threshold:
                     for neighbor in range(max(start, index - 1), min(stop, index + 2)):
                         probe(neighbor, 'departure_from_trusted_context')
             score = reference.get(index)
@@ -153,4 +175,4 @@ def analyze_neighbors(embeddings:np.ndarray, check_reference:Callable[[int], flo
     return dict(settings=asdict(settings), sentences=rows, candidates=sum(row['candidate'] for row in rows),
         reference_checks=sum(score is not None for score in reference.values()),
         reference_attempts=len(reference), neighbor_comparisons=sum(score is not None for score in edges),
-        bridge_comparisons=sum(score is not None for score in bridges), groups=len(runs))
+        bridge_comparisons=sum(score is not None for score in bridges), pair_comparisons=len(pairs), groups=len(runs))
